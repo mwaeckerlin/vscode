@@ -10,6 +10,10 @@ Register of all tests, sorted by the [FEATURES.md](FEATURES.md) number each test
 - **F4** docker_daemon_inside — `docker info` answers inside the running container.
 - **F5** plain_login_page — the editor writes its configuration into `/code` and starts, which it cannot without write access.
 
+## Production gateway (`tests/production-config.py`)
+
+- **F7** requires_vscode_hostname, requires_acme_email, gateway_starts, vscode_route_host, acme_challenge_route_host, acme_domain, acme_account_email — `docker compose config` of `production.yaml` stops without either variable; with both, the gateway image of `production.yaml` starts and its admin API reports the host name on both routes and the domain and e-mail address in the acme plugin.
+
 ## Workflow contract
 
 - **F6** `tests/workflow-contract.sh` of `mwaeckerlin/scratch` — the reusable workflow selects exactly the images a repository publishes; this repository calls it from `.github/workflows/docker.yml`.

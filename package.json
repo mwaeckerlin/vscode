@@ -1,6 +1,6 @@
 {
   "name": "@mwaeckerlin/vscode",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "scripts": {
     "build": "docker compose build",
     "start": "docker compose up --build --force-recreate --remove-orphans",
@@ -8,8 +8,9 @@
     "start:dev": "docker compose up --build --force-recreate --remove-orphans",
     "stop": "docker compose down",
     "deploy": "docker compose push vscode",
-    "test": "npm run test:docs && npm run build && npm run test:e2e",
+    "test": "npm run test:docs && npm run build && npm run test:e2e && npm run test:production",
     "test:docs": "bash tests/docs-contract.sh",
+    "test:production": "python3 tests/production-config.py",
     "test:e2e": "bash tests/run-e2e.sh"
   }
 }

@@ -110,9 +110,12 @@ In a production environment, you must use `https` so that the password is not se
 
 Therefore I recommend using `kong` as gateway server: It handles letsencrypt SSL certificate generation and stores the certificates on redis.
 
-See `production.yaml` and `kong.yaml`.
+See `production.yaml`. It needs two variables, for example in `.env`, and refuses to start without them:
 
-You need a public host name and an e-mail address for letsencrypt. In `kong.yaml` replace every `HOSTNAME` by the public host name (without path and without protocol, e.g. only `example.com`, not `https://example.com/`), then replace `EMAIL` by your e-mail address.
+- `VSCODE_HOSTNAME`: the public host name, without path and without protocol, e.g. only `example.com`, not `https://example.com/`
+- `ACME_EMAIL`: the e-mail address to register at Let's Encrypt
+
+Both reach the Kong configuration in `KONG_DECLARATIVE_CONFIG_STRING`; no file has to be edited or mounted. `kong.yaml` holds the same configuration as a file, for a gateway that loads it with `KONG_DECLARATIVE_CONFIG`.
 
 To test the configuration, replace `HOSTNAME` by your public host name and run:
 
