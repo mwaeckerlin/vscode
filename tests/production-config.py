@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Production gateway contract: VSCODE_HOSTNAME and ACME_EMAIL reach the
-configuration Kong loads from production.yaml, and both are required.
+"""Production contract: VSCODE_HOSTNAME and ACME_EMAIL reach the
+configuration Kong loads from production.yaml, and both are required; the
+write access to the volume works as in docker-compose.yaml.
 
 Usage: python3 tests/production-config.py
 """
@@ -23,12 +24,16 @@ def report(name, ok, detail=""):
         failures += 1
 
 
-def render(env):
+def render(env, compose="production.yaml"):
     full = {k: v for k, v in os.environ.items() if k not in ("VSCODE_HOSTNAME", "ACME_EMAIL")}
     full.update(env)
     return subprocess.run(
-        ["docker", "compose", "-p", "vscode-production-config", "-f", "production.yaml", "config", "--format", "json"],
+        ["docker", "compose", "-p", "vscode-production-config", "-f", compose, "config", "--format", "json"],
         cwd=ROOT, env=full, capture_output=True, text=True)
+
+
+def mounts(service):
+    return sorted((v.get("source"), v.get("target")) for v in service.get("volumes", []))
 
 
 def remove():
@@ -76,6 +81,25 @@ for missing in ("VSCODE_HOSTNAME", "ACME_EMAIL"):
     result = render(env)
     report(f"requires_{missing.lower()}", result.returncode != 0 and missing in result.stderr,
            f"rc={result.returncode}: {result.stderr[-300:]}")
+
+plain = subprocess.run(["docker", "compose", "-f", "production.yaml", "config", "--no-interpolate", "--quiet"],
+                       cwd=ROOT, capture_output=True, text=True)
+report("renders_without_warning", plain.returncode == 0 and not plain.stdout.strip() and not plain.stderr.strip(),
+       f"rc={plain.returncode}: {(plain.stdout + plain.stderr)[-300:]}")
+
+VALID = {"VSCODE_HOSTNAME": "code.example.org", "ACME_EMAIL": "ops@example.org"}
+production, development = render(VALID), render(VALID, "docker-compose.yaml")
+if production.returncode == 0 and development.returncode == 0:
+    prod = json.loads(production.stdout)["services"]
+    dev = json.loads(development.stdout)["services"]
+    report("fix_access_as_in_compose",
+           prod["fix-access"]["image"] == dev["fix-access"]["image"] == "mwaeckerlin/allow-write-access"
+           and mounts(prod["fix-access"]) == mounts(dev["fix-access"]),
+           f"production {prod['fix-access']}, compose {dev['fix-access']}")
+    report("fix_access_on_the_volume_of_vscode",
+           {s for s, _ in mounts(prod["fix-access"])} == {s for s, _ in mounts(prod["vscode"])},
+           f"fix-access {mounts(prod['fix-access'])}, vscode {mounts(prod['vscode'])}")else:
+    report("fix_access_as_in_compose", False, production.stderr + development.stderr)
 
 try:
     url, logs = start_gateway({"VSCODE_HOSTNAME": "code.example.org", "ACME_EMAIL": "ops@example.org"})

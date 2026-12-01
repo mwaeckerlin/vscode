@@ -1,5 +1,6 @@
 # E2E stack for mwaeckerlin/vscode: the server with a password, one with a
-# hashed password, and a client in the same network; no host port.
+# hashed password, one without a password, and a client in the same network;
+# no host port.
 name: vscode-e2e
 
 services:
@@ -18,11 +19,21 @@ services:
       # argon2 hash of «e2e-hashed»
       HASHED_PASSWORD: ${E2E_HASH:-}
 
+  # no password, as behind a reverse proxy that signs the users in; the
+  # docker daemon inside is not tested here, so no privileged
+  vscode-open:
+    image: mwaeckerlin/vscode
+    pull_policy: never
+    environment:
+      AUTH: none
+
   tester:
-    image: python:3.12-slim
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM python:3.12-slim
+        WORKDIR /tests
+        COPY test_login.py ./
     profiles:
       - tester
-    working_dir: /tests
-    volumes:
-      - ./:/tests:ro
     command: ["python", "-u", "test_login.py"]

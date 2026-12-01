@@ -1,7 +1,8 @@
 """E2E tests for mwaeckerlin/vscode, run inside the compose network.
 
 Logs in to code-server with the right and a wrong password, for the plain
-and the hashed variant. Only the Python standard library is used.
+and the hashed variant, and opens the editor without a login with AUTH=none.
+Only the Python standard library is used.
 """
 import sys
 import time
@@ -34,20 +35,24 @@ def call(url, password=None):
         return error.code, error.headers, error.read().decode(errors='replace')
 
 
-def wait_for(base):
+def wait_for(base, path='/login'):
     for _ in range(180):
         try:
-            if call(base + '/login')[0] == 200:
-                return
+            if call(base + path)[0] == 200:
+                return True
         except OSError:
             pass
         time.sleep(1)
-    raise SystemExit(f'{base} did not answer')
+    return False
 
+
+# groups to run: password, open; without an argument both
+SELECTED = sys.argv[1:] or ['password', 'open']
 
 for name, base, password in (('plain', 'http://vscode:8080', 'e2e-password'),
-                             ('hashed', 'http://vscode-hashed:8080', 'e2e-hashed')):
-    wait_for(base)
+                             ('hashed', 'http://vscode-hashed:8080', 'e2e-hashed')) if 'password' in SELECTED else ():
+    if not wait_for(base):
+        raise SystemExit(f'{base} did not answer')
     status, _, body = call(base + '/login')
     check(f'{name}_login_page', status == 200 and 'code-server' in body.lower(), (status, body[:200]))
     status, headers, _ = call(base + '/', None)
@@ -60,5 +65,13 @@ for name, base, password in (('plain', 'http://vscode:8080', 'e2e-password'),
     check(f'{name}_right_password_logs_in', status in (302, 303) and 'code-server-session' in (headers.get('Set-Cookie') or ''),
           (status, headers.get('Set-Cookie')))
 
+# AUTH=none: the editor itself answers, without a login and without a session
+OPEN = 'http://vscode-open:8080'
+if 'open' in SELECTED:
+    check('open_answers', wait_for(OPEN, '/'), f'{OPEN} did not answer')
+    status, headers, body = call(OPEN + '/')
+    check('open_editor_without_login', status == 200 and 'vscode-workbench-web-configuration' in body,
+          (status, headers.get('Location'), body[:200]))
+
 print(f"\n==> E2E results: {results.count(True)} passed, {results.count(False)} failed")
-sys.exit(0 if all(results) else 1)
+sys.exit(0 if results and all(results) else 1)

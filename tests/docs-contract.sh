@@ -64,7 +64,31 @@ if [[ -f FEATURES.md && -f TESTS.md ]]; then
     fi
 fi
 
-SKIPS=$(grep -rnE 'pytest\.mark\.skip|skipif|xfail|pytest\.skip\(' tests/e2e --include='*.py' 2>/dev/null)
+# the oauth2-proxy of the README example is the one the OIDC suite tests: every
+# setting of the example stands in the test stack, and the example keeps the
+# cookie protection and the sign-out target of the mwaeckerlin/reverse-proxy
+# README
+README_KEYS=$(grep -oE '^ +OAUTH2_PROXY_[A-Z_]+' README.md | tr -d ' ' | sort -u)
+TESTED_KEYS=$(grep -oE '^ +OAUTH2_PROXY_[A-Z_]+' tests/e2e-oidc/docker-compose.yml | tr -d ' ' | sort -u)
+UNTESTED_KEYS=$(comm -23 <(echo "${README_KEYS}") <(echo "${TESTED_KEYS}") | tr '\n' ' ')
+if [[ -z "${README_KEYS}" ]]; then
+    _fail "oauth2_proxy_example_tested" "no OAUTH2_PROXY_ setting in README.md"
+elif [[ -n "${UNTESTED_KEYS// /}" ]]; then
+    _fail "oauth2_proxy_example_tested" "README.md settings missing in tests/e2e-oidc/docker-compose.yml: ${UNTESTED_KEYS}"
+else
+    _pass "oauth2_proxy_example_tested"
+fi
+MISSING=""
+for line in "OAUTH2_PROXY_COOKIE_SAMESITE: lax" "OAUTH2_PROXY_WHITELIST_DOMAINS: auth.example.com"; do
+    grep -qF "      ${line}" README.md || MISSING="${MISSING} ${line};"
+done
+if [[ -n "${MISSING}" ]]; then
+    _fail "oauth2_proxy_example_protected" "README.md lacks:${MISSING}"
+else
+    _pass "oauth2_proxy_example_protected"
+fi
+
+SKIPS=$(grep -rnE 'pytest\.mark\.skip|skipif|xfail|pytest\.skip\(' tests/e2e tests/e2e-oidc --include='*.py' 2>/dev/null)
 if [[ -n "${SKIPS}" ]]; then
     _fail "no_skipped_tests" "skip/xfail markers found: ${SKIPS}"
 else

@@ -54,10 +54,12 @@ ENV XDG_RUNTIME_DIR="/docker"
 ENV PATH="${XDG_RUNTIME_DIR}/bin:$PATH"
 ENV DOCKER_HOST="unix://${XDG_RUNTIME_DIR}/docker.sock"
 COPY --from=build / /
-# a shell command line on purpose: it refuses to start without a password,
-# starts the rootless docker daemon in the background and code-server in
-# front; the image has a shell anyway (rootless docker needs one)
-CMD ["/bin/sh", "-c", "if [ -z \"${PASSWORD}${HASHED_PASSWORD}\" ]; then echo 'vscode: set PASSWORD or HASHED_PASSWORD, there is no default password' >&2; exit 1; fi; HOME=${XDG_RUNTIME_DIR} ${XDG_RUNTIME_DIR}/bin/dockerd-rootless.sh & exec /usr/local/bin/code-server --bind-addr 0.0.0.0:${PORT:-8080} --auth password --config ${HOME}/.config/config.yaml --user-data-dir ${HOME}/.config"]
+# a shell command line on purpose: it checks PORT and AUTH, refuses to start
+# without a password when AUTH is password, warns when it is none, starts the
+# rootless docker daemon in the background and code-server in front; the image
+# has a shell anyway (rootless docker needs one)
+ENV AUTH="password"
+CMD ["/bin/sh", "-c", "case \"${PORT:=8080}\" in *[!0-9]*) echo \"vscode: PORT is a number, not ${PORT}\" >&2; exit 1;; esac; case \"${AUTH:=password}\" in password) if [ -z \"${PASSWORD}${HASHED_PASSWORD}\" ]; then echo 'vscode: set PASSWORD or HASHED_PASSWORD, there is no default password' >&2; exit 1; fi;; none) echo \"vscode: WARNING: AUTH=none, code-server asks for no password; this is safe only when port ${PORT} is reachable through a reverse proxy that signs the users in, such as mwaeckerlin/reverse-proxy with OIDC_AUTH, and through nothing else\" >&2;; *) echo \"vscode: AUTH is password or none, not ${AUTH}\" >&2; exit 1;; esac; HOME=${XDG_RUNTIME_DIR} ${XDG_RUNTIME_DIR}/bin/dockerd-rootless.sh & exec /usr/local/bin/code-server --bind-addr \"0.0.0.0:${PORT}\" --auth \"${AUTH}\" --config \"${HOME}/.config/config.yaml\" --user-data-dir \"${HOME}/.config\""]
 WORKDIR ${HOME}
 VOLUME ${HOME}
 EXPOSE 8080

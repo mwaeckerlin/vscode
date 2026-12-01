@@ -10,7 +10,6 @@
 #    - VSCODE_HOSTNAME: public host name, for routing and the Let's Encrypt certificate
 #    - ACME_EMAIL: e-mail address to register on Let's Encrypt
 
-version: '3'
 services:
   vscode:
     image: mwaeckerlin/vscode
@@ -26,14 +25,15 @@ services:
       restart_policy:
         condition: on-failure
 
+  # gives the unprivileged user of the image write access to the volume
   fix-access:
-    image: mwaeckerlin/very-base
-    command: 
-     - '/bin/sh'
-     - '-c'
-     - 'chown -R $${RUN_USER}:$${RUN_GROUP} /code'
+    image: mwaeckerlin/allow-write-access
     volumes:
-      - code:/code
+      - code:/app/code
+    # runs once; Swarm restarts a service that ends unless told otherwise
+    deploy:
+      restart_policy:
+        condition: none
 
   redis:
     image: redis

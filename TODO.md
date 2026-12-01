@@ -5,3 +5,7 @@ One line per task, newest on top: date, status, who asked. An entry is removed w
 ## Maintainer orders
 
 Nothing open.
+
+## Open points for the maintainer
+
+- 2026-11-30, open, found by review: the container runs `privileged: true` for the docker daemon inside (F4), in `docker-compose.yaml`, `production.yaml`, the README examples and the e2e stack, without a written decision on the host rights it grants; the alternatives are an isolating runtime such as `sysbox-runc` or no docker daemon inside.

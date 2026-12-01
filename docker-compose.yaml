@@ -4,7 +4,7 @@ services:
     build: .
     privileged: true
     ports:
-      - 8080:8080
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:8080"
     volumes:
       - code:/code
     environment:
@@ -13,6 +13,8 @@ services:
       # installation that keeps it
       PASSWORD: ${PASSWORD:-}
       HASHED_PASSWORD: ${HASHED_PASSWORD:-}
+      # none only behind a reverse proxy that signs the users in (README)
+      AUTH: ${AUTH:-password}
     depends_on:
       - fix-access
   # gives the unprivileged user of the image write access to the volume
