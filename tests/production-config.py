@@ -98,7 +98,8 @@ if production.returncode == 0 and development.returncode == 0:
            f"production {prod['fix-access']}, compose {dev['fix-access']}")
     report("fix_access_on_the_volume_of_vscode",
            {s for s, _ in mounts(prod["fix-access"])} == {s for s, _ in mounts(prod["vscode"])},
-           f"fix-access {mounts(prod['fix-access'])}, vscode {mounts(prod['vscode'])}")else:
+           f"fix-access {mounts(prod['fix-access'])}, vscode {mounts(prod['vscode'])}")
+else:
     report("fix_access_as_in_compose", False, production.stderr + development.stderr)
 
 try:

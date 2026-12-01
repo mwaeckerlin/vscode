@@ -1,5 +1,8 @@
 # Changelog
 
+- 2026-12-01 **1.0.4**
+    - The first published image with the changes of 1.0.3: the build of 1.0.3 stopped at a test and published no image
+
 - 2026-12-01 **1.0.3**
     - Sign-in at an OpenID Connect identity provider such as Authentik: with `AUTH=none` the editor asks for no password and is meant to run behind `mwaeckerlin/reverse-proxy` with `OIDC_AUTH`, which signs the users in; the log warns at every start that the port must then be reachable through the reverse proxy alone. Without `AUTH` the password login stays as it was, and another value stops the container with a message
     - A `PORT` with anything else than digits stops the container with a message that names it; before, every word of it reached code-server as an argument of its own
