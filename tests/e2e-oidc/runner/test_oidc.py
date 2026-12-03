@@ -5,6 +5,7 @@ The reverse proxy admits the members of the group developers; developer is
 one of them, outsider is not. The test-runner shares no network with vscode,
 as the README requires for AUTH=none.
 """
+import os
 import socket
 import urllib.error
 import urllib.request
@@ -16,6 +17,8 @@ from conftest import CODE, sign_in
 WORKSPACE = f"{CODE}/?folder=/code"
 # the editor, the health check and a static file of code-server
 PATHS = ("/", "/healthz", "/_static/src/browser/media/favicon.ico")
+# the picture of the editor for the README; tests/run-oidc-e2e.sh copies it out
+SCREENSHOT = "/tmp/screenshots/vscode-editor.png"
 
 
 def upgrade_status(path: str) -> int:
@@ -58,7 +61,9 @@ def test_only_signed_in_members_reach_the_editor(page: Page, browser: Browser):
         reached = False
     assert not reached, "the test-runner reached vscode:8080 without the reverse proxy"
 
-    # a member: the editor without its login, connected to code-server
+    # a member: the editor without its login, connected to code-server, at a
+    # desktop size
+    page.set_viewport_size({"width": 1280, "height": 800})
     frames = []
     with page.expect_websocket(lambda socket: socket.url.startswith("ws://code/")) as opened:
         page.on("websocket", lambda socket: socket.url.startswith("ws://code/") and socket.on(
@@ -71,3 +76,13 @@ def test_only_signed_in_members_reach_the_editor(page: Page, browser: Browser):
     expect(page.locator('input[type="password"]')).to_have_count(0)
     # the explorer lists /code, which code-server reads over that connection
     expect(page.get_by_role("treeitem", name=".profile")).to_be_visible()
+    # the signed-in editor as the README shows it, once, from Chromium
+    if browser.browser_type.name == "chromium":
+        # code-server warns once that the test stack serves plain http; the
+        # picture shows the editor after the user closed that notice
+        understood = page.get_by_role("button", name="I understand")
+        understood.wait_for(state="visible", timeout=30_000)
+        understood.click()
+        expect(understood).to_have_count(0)
+        os.makedirs(os.path.dirname(SCREENSHOT), exist_ok=True)
+        page.screenshot(path=SCREENSHOT)

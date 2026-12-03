@@ -1,11 +1,11 @@
 # Features
 
-Numbered register of every feature; a number is never reused. Every feature is covered by tests listed in [TESTS.md](TESTS.md); the guard `tests/docs-contract.sh` fails when a feature has no test.
+Feature numbers remain stable. [TESTS.md](TESTS.md) lists the registered checks. The documentation guard checks those references, skip markers and the OIDC example settings; it does not execute the registered tests or establish their behavioral coverage.
 
 - **F1 — Visual Studio Code in the browser.** code-server serves the editor on port 8080 (`PORT`), with the user home and configuration in the volume `/code`. A `PORT` with anything else than digits stops the container with a message that names it, so no value can add arguments to code-server. `docker-compose.yaml` publishes the editor on `127.0.0.1:8080` of the host; `BIND_ADDRESS` names another host address and `PORT` another host port.
 - **F2 — Password login.** The editor is reachable only after a login with `PASSWORD`, or with the argon2 hash in `HASHED_PASSWORD`; a wrong password gets no session.
 - **F3 — No default password.** With the password login, the default, the container refuses to start without `PASSWORD` and without `HASHED_PASSWORD` and says why, so no installation runs with a known password.
-- **F4 — Docker inside.** A rootless docker daemon runs inside the container (started with `--privileged`), so projects in the editor build and run containers without access to the host's docker.
+- **F4 — Docker inside.** A rootless Docker daemon runs inside the container, using `--privileged` in the supplied setup. Projects build and run containers through its own socket. The host's Docker socket is not mounted; the privileged outer container still has extensive host rights.
 - **F5 — Write access to the volume.** The compose service `fix-access` (`mwaeckerlin/allow-write-access`) gives the unprivileged user write access to `/code`, in `docker-compose.yaml` and in `production.yaml` alike.
 - **F6 — Published for amd64 and arm64.** Every push builds the image natively for both architectures and publishes it under one tag on Docker Hub, with the reusable workflow of `mwaeckerlin/scratch`.
 - **F7 — Production gateway from the environment.** `production.yaml` puts Visual Studio Code behind Kong with a Let's Encrypt certificate; the public host name comes from `VSCODE_HOSTNAME` and the Let's Encrypt e-mail address from `ACME_EMAIL`, both required, and nothing is edited or mounted.

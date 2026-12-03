@@ -12,7 +12,6 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.."
 COMPOSE="tests/e2e/docker-compose.yml"
-IMAGE="mwaeckerlin/vscode"
 
 SELECTED=("$@")
 if [[ ${#SELECTED[@]} -eq 0 ]]; then SELECTED=(password auth docker); fi
@@ -24,21 +23,89 @@ for group in "${SELECTED[@]}"; do
 done
 want() { [[ " ${SELECTED[*]} " == *" $1 "* ]]; }
 
-cleanup() { docker compose -f "$COMPOSE" --profile tester down -v --remove-orphans > /dev/null 2>&1 || true; }
-trap cleanup EXIT
+# the project, the images and the lock of this checkout (tests/stack.sh)
+source tests/stack.sh
+stack_use vscode-e2e vscode tester
+IMAGE="${E2E_IMAGE_VSCODE}"
+STACK_COMPOSE=(docker compose -f "$COMPOSE" --profile tester)
+# the containers this runner starts with docker run carry the owner and the id
+# of this run, so the end of the run finds them also after an interruption
+RUNNER_ID="${E2E_OWNER}-$$"
+LABELS=(--label "claude.machine-run=${PACTA_LOCK_HOLDER_MACHINE:-}" --label "vscode.e2e-owner=${E2E_OWNER}" --label "vscode.e2e-runner=${RUNNER_ID}")
+
+# containers_down LABEL: removes the containers of this checkout that carry the
+# label, by their ids; a listing that fails, a line that is no id or a removal
+# that fails prints the reason and fails
+containers_down() {
+    local ids id
+    if ! ids=$(docker ps -a --no-trunc --quiet --filter "label=vscode.e2e-owner=${E2E_OWNER}" --filter "label=$1"); then
+        echo "the containers with the label $1 could not be listed"
+        return 1
+    fi
+    for id in ${ids}; do
+        if [[ ! "${id}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "the listing of the label $1 printed «${id}», which is no container id"
+            return 1
+        fi
+        if ! docker rm -fv "${id}" > /dev/null; then
+            echo "the container ${id} with the label $1 could not be removed"
+            return 1
+        fi
+    done
+}
+
+# finish: the EXIT trap; the containers of this run go first, then the stack and
+# its images; a removal that fails turns a green run red, a red one keeps its status
+finish() {
+    local status=$? reason
+    # a further INT or TERM neither ends the cleanup nor frees the lock before it ended
+    trap - EXIT
+    trap '' INT TERM
+    if ! reason=$(containers_down "vscode.e2e-runner=${RUNNER_ID}"); then
+        echo "FAIL  the containers of this run could not be removed: ${reason}" >&2
+        [[ ${status} -ne 0 ]] || status=1
+    fi
+    ( exit "${status}" )
+    stack_exit
+}
+
+stack_start
+# the stack, its images and the containers of this run are removed at the end,
+# also when the run failed or was interrupted
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 EXIT=0
 _pass() { echo "  PASS  $1"; }
 _fail() { echo "  FAIL  $1: $2"; EXIT=1; }
 
+# the image under test, built under the tag of this checkout
+if ! BUILD_LOG=$(docker compose -f "$COMPOSE" build vscode 2>&1); then
+    echo "FAIL: the image under test could not be built, so no test runs"
+    echo "${BUILD_LOG}"
+    exit 1
+fi
+
+# leftover NAME RUN: removes the containers that a run of `refused` left when
+# timeout ended its docker client, found by the owner and the label of that run
+# alone; a listing or a removal that fails is a failure
+leftover() {
+    local reason
+    if ! reason=$(containers_down "vscode.e2e-run=$2"); then
+        _fail "$1_cleanup" "${reason}"
+    fi
+}
+
 # refused NAME EXPECTED DOCKER-RUN-ARGS...: the container ends with an error
-# whose output contains EXPECTED
+# whose output contains EXPECTED; each run carries a label of its own
 refused() {
     local name="$1" expected="$2"
     shift 2
-    local out rc
-    out=$(timeout 60 docker run --rm --pull=never "$@" "$IMAGE" 2>&1)
+    local out rc run="${name}-$$"
+    out=$(timeout 60 docker run --rm --pull=never "${LABELS[@]}" --label "vscode.e2e-run=${run}" "$@" "$IMAGE" 2>&1)
     rc=$?
+    leftover "${name}" "${run}"
     if [[ ${rc} -ne 0 && "${out}" == *"${expected}"* ]]; then
         _pass "${name}"
     else
@@ -55,10 +122,14 @@ if want password; then
     refused refuses_to_start_without_password "set PASSWORD or HASHED_PASSWORD"
 
     # the argon2 hash of «e2e-hashed», made with the argon2 module code-server brings
-    E2E_HASH=$(docker run --rm --pull=never --entrypoint node -w /usr/local/lib/node_modules/code-server "$IMAGE" \
+    E2E_HASH=$(docker run --rm --pull=never "${LABELS[@]}" --label "vscode.e2e-run=hash_for_the_test-$$" --entrypoint node -w /usr/local/lib/node_modules/code-server "$IMAGE" \
         -e "require('argon2').hash('e2e-hashed').then(h => console.log(h))" 2>&1)
+    HASH_STATUS=$?
     export E2E_HASH
-    if [[ "${E2E_HASH}" != '$argon2'* ]]; then
+    leftover hash_for_the_test "hash_for_the_test-$$"
+    if [[ ${HASH_STATUS} -ne 0 ]]; then
+        _fail "hash_for_the_test" "docker run ended with ${HASH_STATUS}: ${E2E_HASH}"
+    elif [[ "${E2E_HASH}" != '$argon2'* ]]; then
         _fail "hash_for_the_test" "${E2E_HASH}"
     fi
     SERVICES+=(vscode vscode-hashed)
@@ -78,8 +149,11 @@ fi
 
 if want docker && ! want password; then SERVICES+=(vscode); fi
 
-cleanup
-docker compose -f "$COMPOSE" up -d "${SERVICES[@]}" > /dev/null 2>&1
+if ! UP_LOG=$(docker compose -f "$COMPOSE" up -d "${SERVICES[@]}" 2>&1); then
+    echo "FAIL: the stack did not start, so no test runs"
+    echo "${UP_LOG}"
+    exit 1
+fi
 if [[ ${#TESTER[@]} -gt 0 ]]; then
     docker compose -f "$COMPOSE" run --build --rm tester python -u test_login.py "${TESTER[@]}" || EXIT=1
 fi
@@ -87,10 +161,13 @@ fi
 if want auth; then
     echo "==> E2E: warning without a password"
     LOG=$(docker compose -f "$COMPOSE" logs vscode-open 2>&1)
-    if [[ "${LOG}" == *"WARNING: AUTH=none, code-server asks for no password; this is safe only when port 8080 is reachable through a reverse proxy"* ]]; then
+    LOG_STATUS=$?
+    if [[ ${LOG_STATUS} -ne 0 ]]; then
+        _fail "open_warns_in_the_log" "docker compose logs ended with ${LOG_STATUS}: $(tail -c 1500 <<< "${LOG}")"
+    elif [[ "${LOG}" == *"WARNING: AUTH=none, code-server asks for no password; this is safe only when port 8080 is reachable through a reverse proxy"* ]]; then
         _pass "open_warns_in_the_log"
     else
-        _fail "open_warns_in_the_log" "${LOG: -1500}"
+        _fail "open_warns_in_the_log" "$(tail -c 1500 <<< "${LOG}")"
     fi
 fi
 

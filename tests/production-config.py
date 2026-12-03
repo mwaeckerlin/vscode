@@ -5,15 +5,38 @@ write access to the volume works as in docker-compose.yaml.
 
 Usage: python3 tests/production-config.py
 """
+import hashlib
 import json
 import os
+import re
+import signal
 import subprocess
 import sys
 import time
 import urllib.request
+import uuid
+
+
+def interrupted(number, _frame):
+    """TERM and INT end the script through its `finally`, which removes its containers."""
+    sys.exit(128 + number)
+
+
+signal.signal(signal.SIGTERM, interrupted)
+signal.signal(signal.SIGINT, interrupted)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONTAINER = "vscode-production-config-test"
+OWNER = hashlib.sha256(os.path.realpath(ROOT).encode()).hexdigest()[:8]
+# this invocation of the script; a signal between the creation of a container
+# and its id leaves the container known only by this label
+RUN = uuid.uuid4().hex
+# the run of the machine queue and the owner, as on the containers of tests/stack.sh
+LABELS = ["--label", f"claude.machine-run={os.environ.get('PACTA_LOCK_HOLDER_MACHINE', '')}",
+          "--label", f"vscode.e2e-owner={OWNER}",
+          "--label", f"vscode.production-run={RUN}"]
+# the containers of this script, each the 64-digit id that docker run printed
+CONTAINERS = []
+ID = re.compile(r"[0-9a-f]{64}")
 failures = 0
 
 
@@ -37,7 +60,27 @@ def mounts(service):
 
 
 def remove():
-    subprocess.run(["docker", "rm", "-f", CONTAINER], capture_output=True)
+    """Remove every container of this invocation by its id: the ids docker run printed and the
+    ids the label of the invocation lists; a listing or a removal that fails is a failure."""
+    # a further TERM or INT does not end the removal
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    listing = subprocess.run(["docker", "ps", "-a", "--no-trunc", "--quiet", "--filter", f"label=vscode.production-run={RUN}"],
+                             capture_output=True, text=True)
+    if listing.returncode != 0:
+        report("containers_listed", False, f"the containers of the run {RUN} could not be listed: {listing.stderr.strip()}")
+    else:
+        for line in listing.stdout.splitlines():
+            if ID.fullmatch(line):
+                if line not in CONTAINERS:
+                    CONTAINERS.append(line)
+            elif line.strip():
+                report("containers_listed", False, f"the listing of the run {RUN} printed a line that is no container id: {line}")
+    while CONTAINERS:
+        container = CONTAINERS.pop()
+        result = subprocess.run(["docker", "rm", "-fv", container], capture_output=True, text=True)
+        if result.returncode != 0:
+            report("container_removed", False, f"the container {container} could not be removed: {result.stderr.strip()}")
 
 
 def start_gateway(env):
@@ -46,8 +89,7 @@ def start_gateway(env):
     if result.returncode != 0:
         return None, result.stderr
     gateway = json.loads(result.stdout)["services"]["gateway"]
-    remove()
-    cmd = ["docker", "run", "-d", "--name", CONTAINER, "-p", "127.0.0.1::8001",
+    cmd = ["docker", "run", "-d", *LABELS, "-p", "127.0.0.1::8001",
            "--tmpfs", "/var/run/kong", "--tmpfs", "/tmp"]
     for key, value in gateway["environment"].items():
         if value is not None:
@@ -56,7 +98,12 @@ def start_gateway(env):
     run = subprocess.run(cmd, capture_output=True, text=True)
     if run.returncode != 0:
         return None, run.stderr
-    port = subprocess.run(["docker", "port", CONTAINER, "8001"], capture_output=True, text=True).stdout.strip()
+    # only the id on the last line of the output is the container of this run
+    container = run.stdout.strip().splitlines()[-1] if run.stdout.strip() else ""
+    if not ID.fullmatch(container):
+        return None, f"docker run printed no container id: {run.stdout}"
+    CONTAINERS.append(container)
+    port = subprocess.run(["docker", "port", container, "8001"], capture_output=True, text=True).stdout.strip()
     url = "http://" + port.splitlines()[0] if port else None
     for _ in range(90):
         try:
@@ -64,7 +111,7 @@ def start_gateway(env):
                 return url, ""
         except Exception:
             time.sleep(1)
-    logs = subprocess.run(["docker", "logs", CONTAINER], capture_output=True, text=True)
+    logs = subprocess.run(["docker", "logs", container], capture_output=True, text=True)
     return None, logs.stdout + logs.stderr
 
 

@@ -1,2 +1,4 @@
 # the password of a local installation; never committed, see README
 .env
+# what the test runs leave, such as the picture of the editor and its record
+build/

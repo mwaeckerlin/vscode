@@ -1,6 +1,20 @@
-# Docker Image for Visual Studio Code Server
+# Visual Studio Code in the browser
 
-Visual Studio Code in the browser (code-server), with a docker daemon of its own inside the container. Published for `linux/amd64` and `linux/arm64`.
+Run code-server with persistent project files and a rootless Docker daemon inside its container. Work on your projects from a browser, with password login or sign-in through an OIDC reverse proxy. The image is published for `linux/amd64` and `linux/arm64`.
+
+- [Users](#users): open the editor and use the workspace.
+- [Administration](#administration): install, configure and protect access.
+- [Development](#development): build the image and run its tests.
+
+## Users
+
+Open the address supplied by the administrator. The local stack uses <http://localhost:8080>. Sign in with its password, or through the configured identity provider. Projects and editor settings are kept in `/code`, and the integrated terminal can use the container's Docker daemon. Users admitted to one instance share its workspace, SSH keys, shell and Docker daemon.
+
+## Administration
+
+### Installation
+
+The supplied commands require Docker Compose and npm. The password-generation example also uses `pwgen`.
 
 There is no default password: set one first, in a file `.env` beside `docker-compose.yaml` (git ignores it) or in the environment:
 
@@ -26,9 +40,9 @@ Stop it:
 npm stop
 ```
 
-Browse to <http://localhost:8080>, enter your password and start with visual studio code.
+Open <http://localhost:8080>, enter the password and start working in Visual Studio Code.
 
-## Configuration
+### Configuration
 
 Variables:
 
@@ -51,7 +65,7 @@ SSH-Keys:
 
 - `/code/.ssh`: copy SSH keys into this path
 
-## Sign-in through OIDC
+### Sign-in through OIDC
 
 code-server signs users in with a password or not at all (`--auth password` or `--auth none`) and speaks no OpenID Connect. To sign in at an identity provider such as Authentik instead, put [mwaeckerlin/reverse-proxy](https://github.com/mwaeckerlin/reverse-proxy#oidc-authentication) with `OIDC_AUTH` in front of the editor and start the editor with `AUTH=none`: the reverse proxy sends every visitor without a session to the identity provider through an oauth2-proxy, and passes only signed-in users, of the group `developers` in the example below, to the editor, which then asks for no password.
 
@@ -130,7 +144,7 @@ networks:
   proxy-vscode:
 ```
 
-In Authentik, create an OAuth2/OpenID provider with the client id `vscode`, the redirect URI `https://code.example.com/oauth2/callback` and an application with the slug `vscode`, and store its client secret and a cookie secret in `secrets/`, as the README of mwaeckerlin/reverse-proxy describes in [Authentik and oauth2-proxy](https://github.com/mwaeckerlin/reverse-proxy#authentik-and-oauth2-proxy); the user must be a member of the group `developers`. The reverse proxy needs its certificate as in its README, because the session cookie of the oauth2-proxy is sent over HTTPS only. The oauth2-proxy settings are those of that README, where each of them is explained; `OAUTH2_PROXY_COOKIE_SAMESITE: lax` keeps other sites from sending the session cookie with their requests to the editor.
+In Authentik, create an OAuth2/OpenID provider with the client id `vscode`, the redirect URI `https://code.example.com/oauth2/callback` and an application with the slug `vscode`, and store its client secret and a cookie secret in `secrets/`, as the README of mwaeckerlin/reverse-proxy describes in [Authentik and oauth2-proxy](https://github.com/mwaeckerlin/reverse-proxy#authentik-and-oauth2-proxy); the user must be a member of the group `developers`. The reverse proxy needs its certificate as in its README, because the session cookie of the oauth2-proxy is sent over HTTPS only. The oauth2-proxy settings follow that guide. `OAUTH2_PROXY_COOKIE_SAMESITE: lax` limits cross-site cookie transmission while permitting top-level navigation with safe HTTP methods.
 
 To sign out, open `https://code.example.com/oauth2/sign_out?rd=https://auth.example.com/application/o/vscode/end-session/`: the oauth2-proxy ends its session and sends the browser on to Authentik, which ends the Authentik session as well. The host of `rd` must be listed in `OAUTH2_PROXY_WHITELIST_DOMAINS`.
 
@@ -141,23 +155,21 @@ trusted-origins:
   - code.example.com:8443
 ```
 
-## Use Docker
+### Docker privileges
 
-A local docker instance is integrated into the image. Docker is running rootless.
+The image includes a rootless Docker daemon and uses its own socket. It does not mount the host's `/var/run/docker.sock`.
 
-Note: Because of docker in docker, the image must be started with option `--privileged`. Without this option, docker will not work. Everything else should be fine.
+The inner daemon requires `--privileged` in the supplied setup. Without it, the editor can run but its Docker daemon cannot. A privileged container has extensive host rights; using an inner daemon does not provide host isolation. See the existing deployment risk in [TODO.md](TODO.md).
 
-Be aware: With `--privileged` you gain access to upper layer operation system.
+The optional `/docker` volume can retain the inner daemon's data across container recreation. It also contains the Docker toolchain, so an existing volume can retain older binaries after an image update. The `/code` volume retains projects and editor settings.
 
-We don't bind-mount `/var/run/docker.sock`, because that would give you access to all docker images in the host system, including your own. That's why we start an own docker instance inside the image.
+### GitHub SSH Key
 
-## GitHub SSH Key
+Use a dedicated SSH key with access to GitHub and no access to your servers. Create one for this purpose if needed.
 
-Use an SSH key that has access to GitHub only and to none of your servers; create a new key for this purpose where you have none.
+The SSH key must have no passphrase.
 
-The SSH Key must not have a password.
-
-You can add the key file in another way into the container, e.g. by copying it into the volume. Make sure the file is owned by user `somebody` inside the container:
+Copy the key into the workspace volume and make it accessible only to its owner, `somebody`, inside the container:
 
 ```bash
 docker compose exec vscode /bin/mkdir /code/.ssh
@@ -166,11 +178,11 @@ docker compose cp ~/.ssh/ssh-id-gateway vscode:/code/.ssh/
 docker compose exec -u root vscode /bin/chown -R somebody /code/.ssh
 ```
 
-### Docker Swarm Configuration File
+#### Docker Swarm configuration
 
-To use your ssh key inside the visual studio code environment, namely to checkout from GitHub using SSH, you mount an existing SSH key as configuration, e.g. if you have an SSH key in `~/.ssh/ssh-id-gateway`:
+The Swarm example mounts an existing SSH key as a configuration file so the editor can clone GitHub repositories over SSH. The example uses `~/.ssh/ssh-id-gateway` on the deployment host.
 
-In `docker-compose.yml` include configuration `ssh-key` below `services:` - `vscode:` - `configs`:
+In `docker-compose.yaml`, add the `ssh-key` configuration to the `vscode` service:
 
 ```yaml
 services:
@@ -180,7 +192,7 @@ services:
         target: /code/.ssh/ssh-id-gateway
 ```
 
-and below `configs`, define the `ssh-key` configuration that points to a SSH key on your host server:
+Define its source file in the top-level `configs` section:
 
 ```yaml
 configs:
@@ -188,22 +200,13 @@ configs:
     file: ~/.ssh/ssh-id-gateway
 ```
 
-This configuration only works in docker swarm.
+Deploy this example with Docker Swarm.
 
-## Development
-
-```bash
-npm run build
-npm test
-```
-
-`npm test` checks the feature register ([FEATURES.md](FEATURES.md), [TESTS.md](TESTS.md)) and the port, `AUTH` and restart settings the compose files render (`tests/compose-contract.py`), runs `tests/run-e2e.sh`: the refusal without a password, the login with a plain and a hashed password, the editor without a login and the warning with `AUTH=none`, and the docker daemon inside, then `tests/run-oidc-e2e.sh`, where Playwright signs in at a real Authentik through mwaeckerlin/reverse-proxy and an oauth2-proxy in Chromium and Firefox and reaches the editor without its login, and finally the production contract `tests/production-config.py`. The OIDC suite takes the local image `mwaeckerlin/reverse-proxy`, or the one of Docker Hub where none is local, and generates every secret it needs for the run. The image is built and published by the reusable workflow of [mwaeckerlin/scratch](https://github.com/mwaeckerlin/scratch#publishing-on-docker-hub).
-
-## Sample Production File
+### Production gateway
 
 In a production environment, you must use `https` so that the password is not sent unencrypted over the network.
 
-Therefore I recommend using `kong` as gateway server: It handles letsencrypt SSL certificate generation and stores the certificates on redis.
+The sample uses Kong as its gateway, obtains a certificate from Let's Encrypt and stores certificates in Redis.
 
 See `production.yaml`. It needs two variables, for example in `.env`, and refuses to start without them:
 
@@ -223,3 +226,46 @@ To get a certificate, replace `HOSTNAME` by your public host name and run:
 ```bash
 curl http://localhost:8001/acme -d host=HOSTNAME
 ```
+
+The sample publishes Kong's administrative API on port 8001. It controls gateway configuration, so access must be restricted to administrators.
+
+## Development
+
+### Builds and tests
+
+```bash
+npm run build
+npm test
+```
+
+`npm run build` builds the normal product image. `npm test` runs the documentation contract, Compose contract, runner ownership checks, password/authentication/Docker E2E suite, OIDC browser suite and production gateway contract, in that order. [FEATURES.md](FEATURES.md) lists the product functions; [TESTS.md](TESTS.md) maps their checks.
+
+The login suite covers refusal without a password, plain and hashed passwords, `AUTH=none` with its warning, and the inner Docker daemon. Select its `password`, `auth` or `docker` groups, for example:
+
+```bash
+npm run test:e2e -- auth
+```
+
+The OIDC suite uses a real Authentik, `mwaeckerlin/reverse-proxy` and oauth2-proxy. Playwright signs in with Chromium and Firefox and reaches the editor without a second login. The reverse-proxy image comes from the local image store or Docker Hub; the suite generates its own credentials. The production contract starts Kong with the actual sample configuration and checks its routes and ACME settings.
+
+### Test ownership
+
+The E2E and OIDC runners build directly under private tags derived from their stack and checkout. A checkout lock covers each stack through cleanup. Containers, volumes and networks carry ownership and queue labels. Before removing a stack, the helper requires successful container discovery and both project-label and exact project-prefix discovery for volumes and networks. Foreign or missing owner labels and failed discovery preserve the resources and fail the run. An unrelated name containing the project name is excluded from the prefix results.
+
+Cleanup removes owned test stacks, volumes and private images. A cleanup failure fails an otherwise successful run; an existing failure keeps its status. Standalone password-refusal and hash probes have run labels and are removed by checked container IDs, including after interruption. The production gateway probe uses a separate identity for each invocation and discovers its containers by that identity when interruption occurs before Docker returns an ID. A second INT or TERM during cleanup is ignored, so the removal ends and the lock is released only after it.
+
+`npm run test:ownership` exercises these paths with controlled Docker responses and rendered Compose configurations. It also checks command-status observations and helper users. An explicit Compose `user:` takes precedence over the image user; the product image retains its existing privileged-container exception. The contract's control cases do not replace the real E2E and OIDC suites.
+
+The OIDC suite saves a picture of the signed-in editor in `build/screenshots/vscode-editor.png` with a record beside it: the image and container the browser talked to, the test and the hashes of every source file before and after the run. A record whose sources changed during the run is marked as not current and fails the run.
+
+### Dependency audit
+
+```bash
+npm run test:audit
+```
+
+The audit checks the Python packages of the OIDC browser suite with pip-audit in an unprivileged container and keeps the JSON report, the messages and the exit status in `build/audit/`. It runs apart from `npm test` and needs `jq` on the host. A reported vulnerability or a package pip-audit skipped fails it.
+
+### Architecture and publishing
+
+[ARCHITECTURE.md](ARCHITECTURE.md) describes startup, authentication, deployment and the existing host-rights trade-off. The reusable workflow of [mwaeckerlin/scratch](https://github.com/mwaeckerlin/scratch#publishing-on-docker-hub) builds, tests and publishes both architectures.

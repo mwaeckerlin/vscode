@@ -18,7 +18,7 @@ The image runs a [Browser IDE](#browser-ide) with a [container engine](#containe
 1. The administrator sets `PASSWORD` or `HASHED_PASSWORD`; without either the container stops with a message (F3). Behind the [reverse proxy](#reverse-proxy) he sets `AUTH=none` instead (F8).
 2. He starts the stack; the service `fix-access` gives the unprivileged user write access to the volume `/code` (F5).
 3. The developer opens port 8080 and logs in with the password (F1, F2), or opens the host of the [reverse proxy](#reverse-proxy) and signs in at the [identity provider](#identity-provider) (F8).
-4. He edits his projects in `/code` and builds and runs containers with the [container engine](#container-engine) inside the container, without access to the one of the host (F4).
+4. He edits his projects in `/code` and builds and runs containers through the socket of the [container engine](#container-engine) inside the container (F4).
 5. In production the [API gateway](#api-gateway) of `production.yaml` serves the editor over HTTPS with a certificate of the [certificate authority](#certificate-authority), configured from `VSCODE_HOSTNAME` and `ACME_EMAIL` (F7).
 
 ![vscode user story](vscode-user-story.svg)
@@ -59,7 +59,7 @@ refused --> [*]
 | # | Goal | Measured by |
 | --- | --- | --- |
 | 1 | No installation runs with a known password | the container refuses to start without a password (F3) |
-| 2 | The developer's containers never reach the containers of the host | the [container engine](#container-engine) runs inside the container, the socket of the host is never mounted (F4) |
+| 2 | Use a separate engine without mounting the host's Docker socket | the inner [container engine](#container-engine) and its configured socket (F4); the outer container's host rights remain a deployment risk |
 | 3 | Every setting comes from the environment | no file has to be edited or mounted, also in production (F7) |
 | 4 | The same image on amd64 and arm64 | the published manifest lists both architectures (F6) |
 
@@ -138,7 +138,7 @@ vscode --> registry : pull images for the projects
 | --- | --- |
 | No known password | the start command stops when `AUTH` is `password` and `PASSWORD` and `HASHED_PASSWORD` are both empty |
 | Sign-in at the identity provider | the [reverse proxy](#reverse-proxy) signs in with `OIDC_AUTH`, the start command passes `--auth none` with `AUTH=none` and warns in the log |
-| Containers of the developer separated from the host | a rootless [container engine](#container-engine) started in the container, `DOCKER_HOST` points at its socket |
+| Separate Docker API | a rootless [container engine](#container-engine) starts inside the container, and `DOCKER_HOST` points at its socket |
 | Configuration from the environment | the gateway configuration stands in `KONG_DECLARATIVE_CONFIG_STRING` with `${VSCODE_HOSTNAME:?…}` and `${ACME_EMAIL:?…}` |
 | Both architectures | the [shared workflow](#shared-workflow) builds on a native runner per architecture |
 
@@ -240,7 +240,7 @@ The [shared workflow](#shared-workflow) of `mwaeckerlin/scratch` builds the imag
 ### 8.1 Security
 
 - There is no default password; the repository once carried one, and every installation that kept it used it.
-- The socket of the host is never mounted; the [container engine](#container-engine) inside the container is the only one the developer reaches.
+- The host's Docker socket is not mounted. `DOCKER_HOST` points at the inner [container engine](#container-engine). This separates the configured Docker API; it does not remove the outer container's privileged host rights.
 - `privileged: true` gives the container the rights of the host; it is the price of the container engine inside.
 - With `AUTH=none` the editor asks for no password, so whoever reaches port 8080 gets it, with a shell and the container engine; the [reverse proxy](#reverse-proxy) in front must be the only way to the port, and the start command warns about it in the log. Every admitted user works in the same editor and the same `/code`, so the allowed group holds only the people who share the workspace.
 
@@ -250,13 +250,19 @@ All settings are environment variables; `kong.yaml` holds the same gateway confi
 
 ### 8.3 Tests
 
-`npm test` runs the docs contract, the build, the end-to-end tests of `tests/run-e2e.sh`, the sign-in at a real [identity provider](#identity-provider) through the [reverse proxy](#reverse-proxy) in `tests/run-oidc-e2e.sh` and the production contract of `tests/production-config.py`; [TESTS.md](TESTS.md) maps every test to its feature.
+`npm test` runs the documentation contract, Compose contract, runner ownership contract, login/Docker E2E suite, sign-in at a real [identity provider](#identity-provider) through the [reverse proxy](#reverse-proxy), and the production-gateway contract. The E2E and OIDC runners build the current product source directly under checkout-private image tags. [TESTS.md](TESTS.md) maps their checks to the features.
+
+### 8.4 Test ownership
+
+Each E2E stack has a checkout-derived project, private image tags and a lock held through cleanup. Services, volumes and networks carry checkout-owner and queue labels. Removal requires successful discovery and matching ownership, including independent project-label and exact project-prefix queries for volumes and networks. Foreign or unlabelled resources remain. Cleanup failures fail successful runs and preserve an earlier failure status.
+
+Standalone refusal and hash probes carry run labels and are removed by checked IDs. The production contract uses an invocation-specific label to recover its container after interruption before the ID is returned. Controlled cases exercise successful cleanup, discovery/removal failures, interrupted probes, actual command statuses and the precedence of explicit Compose users. The existing privileged product-image exception remains separate from helper-user checks.
 
 ## 9. Architecture Decisions
 
 | # | Decision | Reason | Cost |
 | --- | --- | --- | --- |
-| 9.1 | A [container engine](#container-engine) inside the container | the host's containers stay out of reach | `privileged`, a shell in the image |
+| 9.1 | A [container engine](#container-engine) inside the container | a separate daemon without mounting the host's Docker socket | `privileged`, a shell in the image |
 | 9.2 | Password required, no default | no installation with a known password | one variable to set before the first start |
 | 9.3 | Gateway configuration in an environment variable | nothing is edited or mounted | a long line in `production.yaml` |
 | 9.4 | Write access through `mwaeckerlin/allow-write-access` | the same [headless](#headless) helper in both stacks | one more service |

@@ -1,4 +1,10 @@
-# Changelog
+- 2026-12-03 **1.0.5**
+    - The editor and OIDC tests build private checkout images and check ownership before removing containers, idle volumes or networks. Failed discovery or cleanup fails the run while preserving its original failure status.
+    - Interrupted password probes and production-gateway checks clean up only their own containers. Hashes and log warnings require successful producing commands.
+    - The guide separates workspace use, administration (including the production gateway) and development, and explains the existing privileged-container trade-off.
+    - Tests: the sign-in test saves a picture of the signed-in editor with a record of the image, the test and the sources it shows; a picture whose sources changed during the run is marked as not current and fails the test.
+    - Tests: `npm run test:audit` checks the Python packages of the browser tests with pip-audit and keeps the report.
+    - Tests: a second interruption no longer stops the removal of the test containers, images and the production-gateway container, and another test run of the same checkout is refused until that removal has ended.
 
 - 2026-12-01 **1.0.4**
     - The first published image with the changes of 1.0.3: the build of 1.0.3 stopped at a test and published no image

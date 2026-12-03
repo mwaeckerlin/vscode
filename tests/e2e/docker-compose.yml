@@ -1,11 +1,17 @@
 # E2E stack for mwaeckerlin/vscode: the server with a password, one with a
 # hashed password, one without a password, and a client in the same network;
-# no host port.
-name: vscode-e2e
+# no host port. tests/run-e2e.sh names the project and the images after the
+# checkout (tests/stack.sh), and removes only a stack whose containers carry
+# its owner.
+
+x-labels: &labels
+  claude.machine-run: ${PACTA_LOCK_HOLDER_MACHINE:-}
+  vscode.e2e-owner: ${E2E_OWNER:?run the stack through tests/run-e2e.sh}
 
 services:
   vscode:
-    image: mwaeckerlin/vscode
+    labels: *labels
+    image: ${E2E_IMAGE_VSCODE:?run the stack through tests/run-e2e.sh}
     build:
       context: ../..
     privileged: true
@@ -13,7 +19,8 @@ services:
       PASSWORD: e2e-password
 
   vscode-hashed:
-    image: mwaeckerlin/vscode
+    labels: *labels
+    image: ${E2E_IMAGE_VSCODE:?run the stack through tests/run-e2e.sh}
     privileged: true
     environment:
       # argon2 hash of «e2e-hashed»
@@ -22,18 +29,29 @@ services:
   # no password, as behind a reverse proxy that signs the users in; the
   # docker daemon inside is not tested here, so no privileged
   vscode-open:
-    image: mwaeckerlin/vscode
+    labels: *labels
+    image: ${E2E_IMAGE_VSCODE:?run the stack through tests/run-e2e.sh}
     pull_policy: never
     environment:
       AUTH: none
 
   tester:
+    labels: *labels
+    image: ${E2E_IMAGE_TESTER:?run the stack through tests/run-e2e.sh}
     build:
       context: .
       dockerfile_inline: |
         FROM python:3.12-slim
+        RUN useradd --create-home tester
+        USER tester
         WORKDIR /tests
         COPY test_login.py ./
     profiles:
       - tester
     command: ["python", "-u", "test_login.py"]
+
+# the network carries the owner as well: tests/stack.sh removes nothing of the
+# project that lacks it
+networks:
+  default:
+    labels: *labels

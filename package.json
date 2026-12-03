@@ -1,6 +1,6 @@
 {
   "name": "@mwaeckerlin/vscode",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "scripts": {
     "build": "docker compose build",
     "build:doc": "plantuml -tsvg ARCHITECTURE.md",
@@ -9,10 +9,12 @@
     "start:dev": "docker compose up --build --force-recreate --remove-orphans",
     "stop": "docker compose down",
     "deploy": "docker compose push vscode",
-    "test": "npm run test:docs && npm run test:compose && npm run build && npm run test:e2e && npm run test:e2e:oidc && npm run test:production",
+    "test": "npm run test:docs && npm run test:compose && npm run test:ownership && npm run test:e2e && npm run test:e2e:oidc && npm run test:production",
     "test:docs": "bash tests/docs-contract.sh",
+    "test:ownership": "bash tests/stack-ownership.sh",
     "test:compose": "python3 tests/compose-contract.py",
     "test:production": "python3 tests/production-config.py",
+    "test:audit": "bash tests/audit.sh",
     "test:e2e": "bash tests/run-e2e.sh",
     "test:e2e:oidc": "bash tests/run-oidc-e2e.sh"
   }
