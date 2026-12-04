@@ -24,6 +24,11 @@ ENV NPM_CONFIG_TARBALL=/tmp/node-headers.tar.gz
 # the same variable. grpc stays out: its install script has no binary for the
 # current Node.js and its source build fails, and code-server runs without it
 ENV NPM_CONFIG_ALLOW_SCRIPTS=code-server,argon2
+# The current code-server declares «node: 24» in its engines, and with Node.js
+# 26 in the build image npm skipped it and installed code-server 4.3.0
+# (measured 2026-12-04, its postinstall fails). npm checks the engines against
+# this version, so the current code-server is installed again
+ENV NPM_CONFIG_NODE_VERSION=24.0.0
 # @vscode/spdlog builds with link-time optimisation, and with the gcc and the
 # fortified C headers of current Alpine its link stops at «inlining failed in
 # call to 'always_inline' 'snprintf'» (measured 2026-10-02); the native

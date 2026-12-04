@@ -1,3 +1,6 @@
+- 2026-12-04 **1.0.7**
+    - The build image carries Node.js 26, and the current code-server declares `node: 24` in its engines, so npm installed the 2022 release code-server 4.3.0, whose postinstall fails. The build stage tells npm to check the engines against Node.js 24 (`NPM_CONFIG_NODE_VERSION`), so the current code-server is installed again.
+
 - 2026-12-04 **1.0.6**
     - Fix the hourly scheduled build: the current npm blocks install scripts of global packages, so `argon2` was installed without its native module and code-server stopped at start with «Cannot find module './lib/binding/napi-v3/argon2.node'». The build stage names the packages whose install scripts must run (`NPM_CONFIG_ALLOW_SCRIPTS`).
 
