@@ -17,6 +17,13 @@ ENV NPM_CONFIG_FETCH_TIMEOUT=1800000 \
 # optimisation of Alpine's Node.js build, and the native modules of
 # code-server do not link with it.
 ENV NPM_CONFIG_TARBALL=/tmp/node-headers.tar.gz
+# The current npm blocks the install scripts of global packages that
+# --allow-scripts does not name (measured 2026-12-04: argon2.node was not
+# built and code-server stopped at start), so the packages that code-server
+# needs to run are named; the nested npm of code-server's postinstall reads
+# the same variable. grpc stays out: its install script has no binary for the
+# current Node.js and its source build fails, and code-server runs without it
+ENV NPM_CONFIG_ALLOW_SCRIPTS=code-server,argon2
 # @vscode/spdlog builds with link-time optimisation, and with the gcc and the
 # fortified C headers of current Alpine its link stops at «inlining failed in
 # call to 'always_inline' 'snprintf'» (measured 2026-10-02); the native

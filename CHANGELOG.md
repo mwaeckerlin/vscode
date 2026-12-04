@@ -1,3 +1,6 @@
+- 2026-12-04 **1.0.6**
+    - Fix the hourly scheduled build: the current npm blocks install scripts of global packages, so `argon2` was installed without its native module and code-server stopped at start with «Cannot find module './lib/binding/napi-v3/argon2.node'». The build stage names the packages whose install scripts must run (`NPM_CONFIG_ALLOW_SCRIPTS`).
+
 - 2026-12-03 **1.0.5**
     - The editor and OIDC tests build private checkout images and check ownership before removing containers, idle volumes or networks. Failed discovery or cleanup fails the run while preserving its original failure status.
     - Interrupted password probes and production-gateway checks clean up only their own containers. Hashes and log warnings require successful producing commands.
