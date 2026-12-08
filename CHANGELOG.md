@@ -1,3 +1,6 @@
+- 2026-12-08 **1.0.8**
+    - The build stage set `FORCE_NODE_VERSION=false`. The postinstall script of code-server reads that variable as the Node.js version to build against, so it printed `Overriding required Node.js version to vfalse` and stopped with `sh: false: out of range`. The variable is removed.
+
 - 2026-12-04 **1.0.7**
     - The build image carries Node.js 26, and the current code-server declares `node: 24` in its engines, so npm installed the 2022 release code-server 4.3.0, whose postinstall fails. The build stage tells npm to check the engines against Node.js 24 (`NPM_CONFIG_NODE_VERSION`), so the current code-server is installed again.
 

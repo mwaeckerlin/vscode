@@ -3,7 +3,6 @@ FROM mwaeckerlin/dockindock AS docker
 FROM mwaeckerlin/nodejs-build AS build
 ENV BUILD_PKGS="alpine-sdk bash curl libstdc++ libc6-compat npm python3 krb5-pkinit krb5-dev krb5 shadow"
 ENV HOME=/code
-ENV FORCE_NODE_VERSION=false
 # code-server's postinstall runs npm again inside the install; on a slow link
 # the default read timeout broke it off (ETIMEDOUT, measured 2026-10-02), so
 # every npm of this stage waits longer and repeats
