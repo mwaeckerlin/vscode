@@ -24,10 +24,13 @@ ENV NPM_CONFIG_TARBALL=/tmp/node-headers.tar.gz
 # current Node.js and its source build fails, and code-server runs without it
 ENV NPM_CONFIG_ALLOW_SCRIPTS=code-server,argon2
 # The current code-server declares «node: 24» in its engines, and with Node.js
-# 26 in the build image npm skipped it and installed code-server 4.3.0
-# (measured 2026-12-04, its postinstall fails). npm checks the engines against
-# this version, so the current code-server is installed again
-ENV NPM_CONFIG_NODE_VERSION=24.0.0
+# 26 in the build image npm skips a plain «code-server» and installs
+# code-server 4.3.0 (measured 2026-12-09, its postinstall fails). The tag
+# «latest» is named in the install below, so npm takes the current release
+# whatever Node.js the image carries. Its postinstall script then compares the
+# major version of the running Node.js with 24 and stops; it accepts the
+# major version in FORCE_NODE_VERSION instead, which the install below sets to
+# the major version of the installed Node.js
 # @vscode/spdlog builds with link-time optimisation, and with the gcc and the
 # fortified C headers of current Alpine its link stops at «inlining failed in
 # call to 'always_inline' 'snprintf'» (measured 2026-10-02); the native
@@ -45,7 +48,7 @@ RUN curl -fL --retry 10 --retry-all-errors --retry-delay 10 --connect-timeout 30
 # packages; one read that times out on a slow link aborts all of it, so the
 # install is repeated up to three times and the last failure stops the build
 RUN for attempt in 1 2 3; do \
-        npm install -g code-server && break; \
+        FORCE_NODE_VERSION="$(node -p 'process.versions.node.split(".")[0]')" npm install -g code-server@latest && break; \
         echo "code-server install attempt ${attempt} failed" >&2; \
         if [ "${attempt}" = 3 ]; then exit 1; fi; \
     done \

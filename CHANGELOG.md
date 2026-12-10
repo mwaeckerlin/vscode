@@ -1,3 +1,6 @@
+- 2026-12-10 **1.0.9**
+    - The build image carries Node.js 26 and the current code-server declares `node: 24` in its engines. The current npm ignores `NPM_CONFIG_NODE_VERSION` (`Unknown env config "node-version"`), so a plain `npm install -g code-server` still installed code-server 4.3.0, whose postinstall script stops with `code-server currently requires node v14`. The build stage installs `code-server@latest`, which npm resolves to the current release whatever Node.js the image carries, and the unused `NPM_CONFIG_NODE_VERSION` is removed. The postinstall script of that release compares the major version of the running Node.js with 24 and accepts another major version in `FORCE_NODE_VERSION`, so the install sets that variable to the major version of the installed Node.js. The earlier `FORCE_NODE_VERSION=false` was no major version.
+
 - 2026-12-08 **1.0.8**
     - The build stage set `FORCE_NODE_VERSION=false`. The postinstall script of code-server reads that variable as the Node.js version to build against, so it printed `Overriding required Node.js version to vfalse` and stopped with `sh: false: out of range`. The variable is removed.
 

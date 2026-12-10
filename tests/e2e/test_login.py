@@ -26,10 +26,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 opener = urllib.request.build_opener(NoRedirect)
 
 
-def call(url, password=None):
+def call(url, password=None, cookie=None):
     data = urllib.parse.urlencode({'password': password}).encode() if password is not None else None
+    request = urllib.request.Request(url, data=data)
+    if cookie:
+        request.add_header('Cookie', cookie)
     try:
-        with opener.open(urllib.request.Request(url, data=data), timeout=20) as response:
+        with opener.open(request, timeout=20) as response:
             return response.status, response.headers, response.read().decode(errors='replace')
     except urllib.error.HTTPError as error:
         return error.code, error.headers, error.read().decode(errors='replace')
@@ -64,6 +67,12 @@ for name, base, password in (('plain', 'http://vscode:8080', 'e2e-password'),
     status, headers, _ = call(base + '/login', password)
     check(f'{name}_right_password_logs_in', status in (302, 303) and 'code-server-session' in (headers.get('Set-Cookie') or ''),
           (status, headers.get('Set-Cookie')))
+    # the session cookie opens the workbench page: code-server, its native
+    # modules (argon2 checks the hashed password) and its Node.js work together
+    cookie = (headers.get('Set-Cookie') or '').split(';')[0]
+    status, _, body = call(base + '/', None, cookie)
+    check(f'{name}_workbench_after_login', status == 200 and 'vscode-workbench-web-configuration' in body,
+          (status, body[:200]))
 
 # AUTH=none: the editor itself answers, without a login and without a session
 OPEN = 'http://vscode-open:8080'

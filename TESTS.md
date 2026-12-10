@@ -22,7 +22,8 @@ The register maps tests to the numbers in [FEATURES.md](FEATURES.md). `npm test`
 
 - **F1** plain_login_page, hashed_login_page — code-server answers on port 8080.
 - **F1** refuses_port_with_arguments — `PORT=8080 --auth none` stops the container with the message that names the value, so no value adds arguments to code-server.
-- **F2** plain_editor_needs_login, plain_wrong_password_refused, plain_right_password_logs_in, and the same three for `hashed` — the editor needs the login, a wrong password gets no session, the right one does, with `PASSWORD` and with `HASHED_PASSWORD`.
+- **F2** plain_editor_needs_login, plain_wrong_password_refused, plain_right_password_logs_in, plain_workbench_after_login (the session cookie opens the workbench page, and the hashed variant runs the native module argon2 on the installed Node.js), and the same four for `hashed` — the editor needs the login, a wrong password gets no session, the right one does, with `PASSWORD` and with `HASHED_PASSWORD`.
+- **F2** npnp proof of the install of the current code-server under Node.js 26 (2026-12-10, priority 0, in the checkout): the Dockerfile without `FORCE_NODE_VERSION` fails the build in all three install attempts with «code-server currently requires node v24» (negative, twice); the Dockerfile with `FORCE_NODE_VERSION` set to the major version of the installed Node.js builds, and the full `npm test` is green with the E2E cases above (positive, twice).
 - **F3** refuses_to_start_without_password — without a password the container ends with its message (regression: the repository carried a `.env` with a published password that every default installation used).
 - **F4** docker_daemon_inside — `docker info` answers inside the running container.
 - **F5** plain_login_page — the editor writes its configuration into `/code` and starts, which it cannot without write access.
