@@ -31,10 +31,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def _status(url: str) -> int:
     opener = urllib.request.build_opener(NoRedirect)
+    # every answer is closed: Python 3.15 reports an answer or HTTPError left open as an unraisable ResourceWarning
     try:
-        return opener.open(urllib.request.Request(url), timeout=10).status
+        with opener.open(urllib.request.Request(url), timeout=10) as answer:
+            return answer.status
     except urllib.error.HTTPError as error:
-        return error.code
+        with error:
+            return error.code
 
 
 def _wait(url: str, accept, deadline: float) -> None:

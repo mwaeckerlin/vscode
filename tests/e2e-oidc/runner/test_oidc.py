@@ -53,9 +53,10 @@ def test_only_signed_in_members_reach_the_editor(page: Page, browser: Browser):
 
     # the port of the editor is reachable through the reverse proxy alone
     try:
-        urllib.request.urlopen("http://vscode:8080/", timeout=10)
-        reached = True
-    except urllib.error.HTTPError:
+        with urllib.request.urlopen("http://vscode:8080/", timeout=10):
+            reached = True
+    except urllib.error.HTTPError as error:
+        error.close()
         reached = True
     except OSError:
         reached = False

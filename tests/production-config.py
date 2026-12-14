@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import uuid
 
@@ -109,6 +110,10 @@ def start_gateway(env):
         try:
             with urllib.request.urlopen(url + "/status", timeout=2):
                 return url, ""
+        except urllib.error.HTTPError as error:
+            # closed, since Python 3.15 reports an HTTPError left open as a ResourceWarning
+            error.close()
+            time.sleep(1)
         except Exception:
             time.sleep(1)
     logs = subprocess.run(["docker", "logs", container], capture_output=True, text=True)

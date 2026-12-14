@@ -1,6 +1,6 @@
 {
   "name": "@mwaeckerlin/vscode",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "scripts": {
     "build": "docker compose build",
     "build:doc": "plantuml -tsvg ARCHITECTURE.md",

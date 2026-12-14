@@ -35,7 +35,9 @@ def call(url, password=None, cookie=None):
         with opener.open(request, timeout=20) as response:
             return response.status, response.headers, response.read().decode(errors='replace')
     except urllib.error.HTTPError as error:
-        return error.code, error.headers, error.read().decode(errors='replace')
+        # closed, since Python 3.15 reports an HTTPError left open as a ResourceWarning
+        with error:
+            return error.code, error.headers, error.read().decode(errors='replace')
 
 
 def wait_for(base, path='/login'):
