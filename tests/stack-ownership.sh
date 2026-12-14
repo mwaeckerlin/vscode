@@ -34,6 +34,16 @@ mkdir "${WORK}/bin"
 cat > "${WORK}/bin/docker" << 'FAKE'
 #!/usr/bin/env bash
 echo "$* [project=${COMPOSE_PROJECT_NAME:-}]" >> "${FAKE_DOCKER_LOG}"
+[[ "$1" == compose && " $* " == *" build "* ]] && echo "env of the build: AUTHENTIK_VERSION=${AUTHENTIK_VERSION:-}" >> "${FAKE_DOCKER_LOG}"
+# the image of the Authentik release on ghcr: FAKE_MANIFEST=missing has none yet, fail cannot be looked up
+if [[ "$1 $2" == "manifest inspect" ]]; then
+    case "${FAKE_MANIFEST:-}" in
+        missing) echo "manifest unknown" >&2; exit 1 ;;
+        fail) echo "Get \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io: no such host" >&2; exit 1 ;;
+    esac
+    echo '{"schemaVersion": 2}'
+    exit 0
+fi
 # FAKE_HANG=<words>: the first call whose arguments hold the words waits
 # FAKE_HANG_SECONDS (8), the work during which a first signal arrives;
 # FAKE_SLOW_CLEANUP=<dir>: the first removal of an image, a container or a stack
@@ -244,9 +254,12 @@ export FAKE_OWNER="${OWNER}"
 export E2E_LOCK_DIR="${WORK}/locks"
 export REAL_DOCKER
 unset FAKE_PS FAKE_DOWN FAKE_LS FAKE_RM FAKE_BUILD FAKE_COMPOSE_FAIL FAKE_TESTER FAKE_LEFTOVER FAKE_CONTAINER_RM FAKE_CREATE FAKE_VOLUMES FAKE_NETWORKS \
-    FAKE_RUNNER_LEFTOVER FAKE_HASH FAKE_VIA FAKE_RUN_LEFTOVER FAKE_RUN_HANG FAKE_LOGS FAKE_OIDC_RUNNER FAKE_CP FAKE_APP FAKE_INSPECT
+    FAKE_RUNNER_LEFTOVER FAKE_HASH FAKE_VIA FAKE_RUN_LEFTOVER FAKE_RUN_HANG FAKE_LOGS FAKE_OIDC_RUNNER FAKE_CP FAKE_APP FAKE_INSPECT FAKE_MANIFEST
 # the picture of the editor that a green run of tests/run-oidc-e2e.sh copies out
 export SCREENSHOT_DIR="${WORK}/screenshots"
+# the release lookup of tests/run-oidc-e2e.sh reads this answer instead of GitHub
+printf '[{"tag_name": "version/2026.8.7", "draft": false, "prerelease": false}]\n' > "${WORK}/authentik-release.json"
+export AUTHENTIK_RELEASES="file://${WORK}/authentik-release.json"
 
 # a command of the fake log that changes a stack
 _changed() { grep -q -E '^compose .* (down|up|run|build|create|rm|kill|start|restart|exec)( |$)' "${FAKE_DOCKER_LOG}"; }
@@ -435,6 +448,30 @@ if [[ ${STATUS} -eq 0 && -s "${SCREENSHOT_DIR}/vscode-editor.png" ]] \
 else
     _fail "run-oidc-e2e_green_run_copies_the_picture_of_the_editor_with_its_record_and_removes_its_runner" "exit ${STATUS}: $(_end "${OUTPUT}"); $(cat "${RECORD}" 2>&1); $(grep -E '^(ps|cp|rm|image) ' "${FAKE_DOCKER_LOG}")"
 fi
+# the same green run names the release it read, looks its image up on ghcr before the build, and builds with it
+MANIFEST_LINE=$(grep -n -m 1 -F "manifest inspect ghcr.io/goauthentik/server:2026.8.7 " "${FAKE_DOCKER_LOG}" | cut -d: -f1)
+BUILD_LINE=$(grep -n -m 1 -E "^compose .* build " "${FAKE_DOCKER_LOG}" | cut -d: -f1)
+if [[ ${STATUS} -eq 0 && "${OUTPUT}" == *"==> Authentik 2026.8.7, the newest release"* && -n "${MANIFEST_LINE}" && -n "${BUILD_LINE}" \
+    && ${MANIFEST_LINE} -lt ${BUILD_LINE} && $(grep -c -E "^manifest " "${FAKE_DOCKER_LOG}") -eq 1 \
+    && $(grep -c -x "env of the build: AUTHENTIK_VERSION=2026.8.7" "${FAKE_DOCKER_LOG}") -ge 1 \
+    && $(grep -c "^env of the build: " "${FAKE_DOCKER_LOG}") -eq $(grep -c -x "env of the build: AUTHENTIK_VERSION=2026.8.7" "${FAKE_DOCKER_LOG}") ]]; then
+    _pass "run-oidc-e2e_green_run_builds_the_newest_authentik_release_after_its_image_was_found"
+else
+    _fail "run-oidc-e2e_green_run_builds_the_newest_authentik_release_after_its_image_was_found" "exit ${STATUS}: $(_end "${OUTPUT}"); $(grep -E '^(manifest|compose .* build|env of the build)' "${FAKE_DOCKER_LOG}")"
+fi
+# a release whose image ghcr does not hold yet, or a lookup that fails, stops the run before the build
+for entry in "missing:release 2026.8.7 has no image on ghcr yet" "fail:could not be looked up on ghcr: Get"; do
+    : > "${FAKE_DOCKER_LOG}"
+    OUTPUT=$(env FAKE_MANIFEST="${entry%%:*}" timeout "${LIMIT}" bash "${ROOT}/tests/run-oidc-e2e.sh" 2>&1)
+    STATUS=$?
+    name="run-oidc-e2e_FAKE_MANIFEST_${entry%%:*}_stops_before_the_build"
+    if [[ ${STATUS} -ne 0 && "${OUTPUT}" == *"${entry#*:}"* ]] && grep -q -E "^manifest inspect " "${FAKE_DOCKER_LOG}" \
+        && ! grep -q -E "^compose .* (build|up|run) " "${FAKE_DOCKER_LOG}"; then
+        _pass "${name}"
+    else
+        _fail "${name}" "exit ${STATUS}: $(_end "${OUTPUT}"); $(_log)"
+    fi
+done
 for entry in "FAKE_CP=fail:could not be copied out" "FAKE_OIDC_RUNNER=none:left no test-runner" "FAKE_OIDC_RUNNER=fail:could not be listed"; do
     : > "${FAKE_DOCKER_LOG}"
     OUTPUT=$(env "${entry%%:*}" timeout "${LIMIT}" bash "${ROOT}/tests/run-oidc-e2e.sh" 2>&1)
@@ -469,6 +506,32 @@ if [[ ${STATUS} -ne 0 && ! -e "${SCREENSHOT_DIR}/vscode-editor.png" ]] && ! grep
     _pass "run-oidc-e2e_red_tests_copy_no_picture_and_remove_their_runner"
 else
     _fail "run-oidc-e2e_red_tests_copy_no_picture_and_remove_their_runner" "exit ${STATUS}: $(_end "${OUTPUT}"); $(grep -E '^(cp|rm) ' "${FAKE_DOCKER_LOG}")"
+fi
+# a release lookup on a file that does not exist, or with a tag that names no
+# version, stops the run before any docker call and names the address it asked
+printf '[{"tag_name": "version/latest", "draft": false, "prerelease": false}]\n' > "${WORK}/authentik-release-no-version.json"
+for entry in "a_missing_file:${WORK}/authentik-release-missing.json" "no_version:${WORK}/authentik-release-no-version.json"; do
+    : > "${FAKE_DOCKER_LOG}"
+    OUTPUT=$(env AUTHENTIK_RELEASES="file://${entry#*:}" timeout "${LIMIT}" bash "${ROOT}/tests/run-oidc-e2e.sh" 2>&1)
+    STATUS=$?
+    name="run-oidc-e2e_release_lookup_with_${entry%%:*}_stops_before_docker"
+    if [[ ${STATUS} -ne 0 && ! -s "${FAKE_DOCKER_LOG}" && "${OUTPUT}" == *"file://${entry#*:}"* ]]; then
+        _pass "${name}"
+    else
+        _fail "${name}" "exit ${STATUS}: $(_end "${OUTPUT}"); $(_log)"
+    fi
+done
+# tests/authentik-release.py against a server on 127.0.0.1 that records the headers it receives (tests/authentik-release-test.py)
+if CASES=$(timeout "${LIMIT}" python3 "${ROOT}/tests/authentik-release-test.py" --list 2>&1) && [[ -n "${CASES}" ]]; then
+    for case in ${CASES}; do
+        if OUTPUT=$(timeout "${LIMIT}" python3 "${ROOT}/tests/authentik-release-test.py" "${case}" 2>&1); then
+            _pass "authentik-release_${case}"
+        else
+            _fail "authentik-release_${case}" "$(_end "${OUTPUT}")"
+        fi
+    done
+else
+    _fail "authentik-release_cases_are_listed" "$(_end "${CASES}")"
 fi
 
 # tests/screenshot-provenance.py on a repository of its own, with the fake
@@ -799,7 +862,7 @@ _rendered() {
     local rendered
     if ! rendered=$(env E2E_OWNER="${OWNER}" E2E_IMAGE_VSCODE=probe:vscode E2E_IMAGE_TESTER=probe:tester E2E_IMAGE_AUTHENTIK=probe:authentik \
             E2E_IMAGE_RUNNER=probe:runner PACTA_LOCK_HOLDER_MACHINE=probe-run VS_AUTHENTIK_ADMIN_PASSWORD=probe VS_OIDC_CLIENT_SECRET=probe \
-            VS_USER_PASSWORD=probe "${REAL_DOCKER}" compose -f "${ROOT}/$1" --profile tester --profile runner config --format json 2> /dev/null); then
+            VS_USER_PASSWORD=probe AUTHENTIK_VERSION=probe "${REAL_DOCKER}" compose -f "${ROOT}/$1" --profile tester --profile runner config --format json 2> /dev/null); then
         echo "docker compose config failed on $1"
         return 1
     fi

@@ -2,3 +2,5 @@
 .env
 # what the test runs leave, such as the picture of the editor and its record
 build/
+# what Python writes when a test imports tests/authentik-release.py
+__pycache__/

@@ -246,7 +246,7 @@ The login suite covers refusal without a password, plain and hashed passwords, `
 npm run test:e2e -- auth
 ```
 
-The OIDC suite uses a real Authentik, `mwaeckerlin/reverse-proxy` and oauth2-proxy. Playwright signs in with Chromium and Firefox and reaches the editor without a second login. The reverse-proxy image comes from the local image store or Docker Hub; the suite generates its own credentials. The production contract starts Kong with the actual sample configuration and checks its routes and ACME settings.
+The OIDC suite uses a real Authentik, `mwaeckerlin/reverse-proxy` and oauth2-proxy; before every run it reads the newest Authentik release from `api.github.com` and builds the Authentik image of that release from `ghcr.io`, and a token in `GITHUB_TOKEN` or `GH_TOKEN` raises the rate limit of the GitHub API. Playwright signs in with Chromium and Firefox and reaches the editor without a second login. The reverse-proxy image comes from the local image store or Docker Hub; the suite generates its own credentials. The production contract starts Kong with the actual sample configuration and checks its routes and ACME settings.
 
 ### Test ownership
 
